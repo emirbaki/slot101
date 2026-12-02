@@ -402,3 +402,15 @@ body::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-in
 #chatForm { display: flex; gap: 6px; }
 #chatInput { flex: 1; border-radius: 10px; border: 0; padding: 8px 10px; font-family: inherit; font-size: 13px; }
 #chatForm button { background: #1f8a4c; border-radius: 10px; padding: 0 12px; }
+
+/* ======== v5: işlenebilir taş ve okey alma ipuçları ======== */
+.tile.can-add::before, .tile.can-okey::before { position: absolute; top: -5px; left: -4px; z-index: 2; width: 13px; height: 13px; border-radius: 50%;
+  font-family: 'Fredoka'; font-size: 10px; line-height: 13px; text-align: center; color: #fff; box-shadow: 0 1px 0 rgba(0,0,0,.4); }
+.tile.can-add::before { content: "+"; background: #1f9d55; }
+.tile.can-okey::before { content: "★"; background: #e0a100; color: #4a2a00; }
+.tile.can-add:not(.later) { box-shadow: 0 calc(var(--tw) * .1) 0 #c4a676, 0 0 0 2px #2fbf71, 0 0 10px rgba(47,191,113,.7); }
+.tile.can-okey:not(.later) { box-shadow: 0 calc(var(--tw) * .1) 0 #c4a676, 0 0 0 2px var(--gold), 0 0 12px rgba(255,204,61,.9); animation: wiggle .6s infinite; }
+.tile.later::before { opacity: .45; }
+.tile.okey-take { animation: wiggle .6s infinite; }
+.tile.okey-take::before { content: "AL"; position: absolute; top: -9px; left: 50%; transform: translateX(-50%); z-index: 2; background: var(--gold); color: #4a2a00;
+  font-family: 'Fredoka'; font-size: 8px; font-weight: 700; padding: 0 3px; border-radius: 4px; }

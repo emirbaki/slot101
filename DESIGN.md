@@ -24,8 +24,8 @@ Sonra tarayıcıda `http://localhost:5173` adresini aç. Telefonda test için ay
 - 4 oyuncu, 106 taş, 21/22 dağıtım, ortada 20 taş kalır.
 - Açılış: perlerin toplamı en az 101 ya da en az 5 çift. Çift = iki aynı taş ya da taş + okey.
 - Çiftten açan sadece çift koyar. Masada çiftten açan biri varsa, perden açan da çift koyabilir. Çiftlere taş işlenmez.
-- Açtığın tur masaya işleyemezsin ve okey alamazsın.
-- Okey alma: masadaki perde okeyin yerini tutan gerçek taşı koyarsın, okey eline geçer.
+- Elini açan oyuncu, açtığı tur dahil, masadaki her pere taş işleyebilir.
+- Okey alma: masadaki perde okeyin yerini tutan gerçek taşı koyarsın (ör. 10 ★ 12 perine 11), okey eline geçer. Okeyi kaptıran per sahibi +101 ceza yer.
 - Yerden alınan taş o tur kullanılmalı (açmadıysan o tur açmalısın). Kullanılmazsa +101 ceza. Aynı taş geri atılamaz.
 - İşlek taş atma: +101 ceza.
 - El sonu: bitiren −101 (elden bitirirse −202), açamayan +202, açan elinde kalanların toplamını yazar. Çiftten açanın eli 2 kat. Elde kalan okey 25 puan.
@@ -33,7 +33,8 @@ Sonra tarayıcıda `http://localhost:5173` adresini aç. Telefonda test için ay
 
 ## Istaka
 
-- 2 sıra x 15 yuva. Boş yuva grupları ayırır.
+- Her zaman 2 sıra. Normalde 15 sütun. Taşlar sığmazsa sütun sayısı artar ve taşlar küçülür. Boş yuva grupları ayırır.
+- Masaya işlenebilir taşlarda yeşil +, masadaki okeyi alabilen taşta sarı ★ işareti çıkar. El açılmadıysa işaret soluk görünür. Alınabilir okeyin üstünde "AL" yazar.
 - Her bitişik grup canlı olarak kontrol edilir. Geçerli perin altında puanı, çiftin altında "çift" yazar.
 - Sol üst köşedeki sayaç ıstakadaki perlerin toplamını (ör. Per 87/101) ve çift sayısını gösterir.
 - "Aç" düğmesi ıstakadaki geçerli grupları yere açar. Ayrı bir hazırlama adımı yok.

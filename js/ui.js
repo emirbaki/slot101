@@ -148,11 +148,12 @@
     const sel = GM.selectedTiles();
     const me = GM.me();
     const canAdd = sel.length && GM.canWorkTable(me) && GM.canAct() && G.phase === 'play';
+    const jk = takeableJokers();
     $('#melds').innerHTML = G.table.length
       ? G.table.map((m) => {
           const ok = canAdd && m.kind !== 'pair' &&
             (R.analyze([...m.tiles, ...sel]) || (sel.length === 1 && R.jokerSwap(m.tiles, sel[0])));
-          return `<div class="meld o${m.owner} ${m.kind === 'pair' ? 'pair' : ''} ${ok ? 'can' : ''}" data-mi="${m.id}">${m.tiles.map((t) => tileHTML(t)).join('')}</div>`;
+          return `<div class="meld o${m.owner} ${m.kind === 'pair' ? 'pair' : ''} ${ok ? 'can' : ''}" data-mi="${m.id}">${m.tiles.map((t) => tileHTML(t, jk.has(t.id) ? 'okey-take' : '')).join('')}</div>`;
         }).join('')
       : '<div class="empty">Masada henüz per yok</div>';
   }
@@ -185,14 +186,16 @@
   function renderStatus() {
     const sl = $('#statusLine');
     const p = GM.me();
-    let msg;
+    let msg, hv = [];
     if (G.over) msg = 'El bitti.';
     else if (G.ui.mode && G.ui.mode.type === 'return') msg = `↩ ${G.ui.mode.msg} (${G.ui.mode.count})`;
     else if (!GM.isMyTurn()) { const c = GM.cur(); msg = `${c.avatar} ${c.name} oynuyor…`; }
     else if (G.phase === 'draw') msg = '👉 Sıra sende: desteden çek ya da soldaki AL yığınından al';
+    else if ((hv = [...tileHints(p).values()]) && false) msg = '';
     else if (G.mustUse && p.hand.includes(G.mustUse)) msg = `⚠ Yerden aldığın ${R.tileName(G.mustUse)} taşını bu tur kullan`;
-    else if (p.opened && !GM.canWorkTable(p)) msg = '👉 Açtığın tur işleyemezsin. 1 taşı köşene sürükle ya da At';
-    else if (p.opened) msg = '👉 Grupları Koy, taşı masadaki pere sürükle (işle), sonra 1 taş at';
+    else if (p.opened && hv.some((h) => h.startsWith('can-okey'))) msg = '👉 ★ işaretli taşı okeyin olduğu pere sürükle: okeyi al! Sonra 1 taş at';
+    else if (p.opened && hv.some((h) => h.startsWith('can-add'))) msg = '👉 + işaretli taşları masadaki pere sürükle (işle), sonra 1 taş at';
+    else if (p.opened) msg = '👉 Grupları Koy ya da 1 taş at';
     else msg = '👉 Perleri ıstakada boşlukla ayırarak diz, Aç. Sonra 1 taş at';
     $('#statusMain').textContent = msg;
     $('#statusLog').textContent = G.log.slice(-2).join('  •  ');
@@ -234,9 +237,10 @@
   function renderRack(p) {
     GM.syncSlots();
     const rack = $('#rack');
-    rack.style.setProperty('--cols', GM.RACK_COLS);
+    rack.style.setProperty('--cols', GM.rackCols());
     const byId = new Map(GM.available().map((t) => [t.id, t]));
     const groups = GM.rackGroups();
+    const hints = tileHints(p);
     const gAt = new Map(groups.map((g) => [g.start, g]));
     const inGroup = new Map();
     groups.forEach((g) => g.ids.forEach((id) => inGroup.set(id, g)));
@@ -247,7 +251,8 @@
       const badge = gAt.has(i) && g.kind
         ? `<div class="gbadge gb-${g.kind}" data-gstart="${i}" style="--n:${g.ids.length}">${g.kind === 'meld' ? g.value : 'çift'}</div>` : '';
       const gcls = g && g.kind ? ' g-' + g.kind : '';
-      return `<div class="rslot${gcls}" data-slot="${i}">${tileHTML(t, (G.ui.selected.has(t.id) ? 'sel ' : '') + (G.ui.fresh.has(t.id) ? 'fresh' : ''))}${badge}</div>`;
+      const hint = hints.get(t.id) || '';
+      return `<div class="rslot${gcls}" data-slot="${i}">${tileHTML(t, (G.ui.selected.has(t.id) ? 'sel ' : '') + (G.ui.fresh.has(t.id) ? 'fresh ' : '') + hint)}${badge}</div>`;
     }).join('');
     $('#rackWrap').classList.toggle('myturn', GM.isMyTurn());
     rack.classList.toggle('returnmode', !!G.ui.mode);
@@ -262,6 +267,32 @@
     } else {
       info.innerHTML = `<span class="ri">Elde <b>${p.hand.length}</b> taş</span><span class="ri">Ceza <b>${R.handValue(p.hand) * (p.openMode === 'pairs' ? 2 : 1)}</b></span>`;
     }
+  }
+
+  // Istakadaki taşlar için ipucu: masaya işlenebilir (+) ya da masadaki okeyi alabilir (★).
+  // Elini açmadıysan işaretler soluk görünür.
+  function tileHints(p) {
+    const m = new Map();
+    if (!G.table.length) return m;
+    const later = p.opened ? '' : ' later';
+    for (const t of GM.available()) {
+      if (R.isJoker(t)) continue;
+      if (G.table.some((x) => x.kind !== 'pair' && R.jokerSwap(x.tiles, t))) m.set(t.id, 'can-okey' + later);
+      else if (R.fitsTable(t, G.table) >= 0) m.set(t.id, 'can-add' + later);
+    }
+    return m;
+  }
+
+  // Masadaki okeylerden hangisini alabileceğini işaretler.
+  function takeableJokers() {
+    const ids = new Set();
+    const p = GM.me();
+    if (!p) return ids;
+    for (const m of G.table) {
+      if (m.kind === 'pair') continue;
+      for (const t of GM.available()) { const j = R.jokerSwap(m.tiles, t); if (j) ids.add(j.id); }
+    }
+    return ids;
   }
 
   // ---------- Sürükle-bırak ----------
@@ -641,8 +672,8 @@
         <li>Per: aynı renk ardışık seri (3+) ya da aynı sayı farklı renk grup (3–4).</li>
         <li>İlk açılışta perlerin toplamı en az <b>101</b> olmalı. Ya da <b>5 çift</b> ile açarsın.</li>
         <li>Çiftten açan sadece çift koyar ve eli 2 kat ceza sayılır. Masada çiftten açan biri varsa, perden açanlar da çift koyabilir.</li>
-        <li>Açtığın tur masaya işleyemezsin.</li>
-        <li><b>Okey alma:</b> masadaki bir perde okey varsa, onun yerini tutan gerçek taşı koyup okeyi alırsın.</li>
+        <li>Elini açtığın tur dahil, masadaki her pere taş işleyebilirsin. İşlenebilir taşlarda yeşil <b>+</b> işareti çıkar.</li>
+        <li><b>Okey alma:</b> masadaki bir perde okey varsa (ör. 10 ★ 12), yerini tutan gerçek taşı (11) koyup okeyi alırsın. O taşta sarı <b>★</b> işareti çıkar. Okeyi kaptıran per sahibi <b>+101 ceza</b> yer.</li>
         <li><b>Yerden alma:</b> yerden aldığın taşı o tur kullanmalısın. Açmadıysan o tur açmalısın. Yoksa +101 ceza.</li>
         <li>İşlenebilecek bir taşı atarsan <b>+101 ceza</b>.</li>
         <li><b>Bitirme:</b> bitiren −101. Elden bitirme −202. Çiftten, elden ya da okey atarak bitirme rakiplerin puanını 2 kat yapar.</li>

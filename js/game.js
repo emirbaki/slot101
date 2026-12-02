@@ -101,59 +101,68 @@
   function sortHand(p, mode) { p.hand = R.sortTiles(p.hand, mode); }
 
   // ---------- Istaka yuvaları ----------
-  // Istaka 2 sıra x RACK_COLS yuvadır. Her yuvada bir taş id'si ya da boşluk (null) olur.
-  const RACK_COLS = 15;
+  // Istaka her zaman 2 sıradır. Her yuvada bir taş id'si ya da boşluk (null) olur.
+  // Taşlar sığmazsa sütun sayısı artar ve taşlar biraz küçülür.
+  const RACK_ROWS = 2, BASE_COLS = 15;
+  const cols = () => G.ui.cols || BASE_COLS;
 
-  function ensureRows(s, minLen) {
-    while (s.length < Math.max(minLen, RACK_COLS * 2)) for (let i = 0; i < RACK_COLS; i++) s.push(null);
+  function ensureRows(s) { while (s.length < cols() * RACK_ROWS) s.push(null); }
+
+  // Her sıranın sonuna 1 boş yuva ekler.
+  function widen() {
+    const c = cols(), s = G.ui.slots, ns = [];
+    for (let r = 0; r < RACK_ROWS; r++) {
+      ns.push(...s.slice(r * c, r * c + c));
+      while (ns.length < (r + 1) * (c + 1)) ns.push(null);
+    }
+    G.ui.cols = c + 1;
+    G.ui.slots = ns;
   }
 
   function placeNew(id) {
-    const s = G.ui.slots;
-    let last = -1;
+    ensureRows(G.ui.slots);
+    let s = G.ui.slots, last = -1;
     s.forEach((x, i) => { if (x != null) last = i; });
     let i = s.indexOf(null, last + 1);
     if (i < 0) i = s.indexOf(null);
-    if (i < 0) { i = s.length; ensureRows(s, s.length + RACK_COLS); }
+    if (i < 0) { widen(); s = G.ui.slots; i = s.lastIndexOf(null); }
     s[i] = id;
   }
 
   function syncSlots() {
     const s = G.ui.slots;
-    ensureRows(s, 0);
+    ensureRows(s);
     const ids = new Set(available().map((t) => t.id));
     for (let i = 0; i < s.length; i++) if (s[i] != null && !ids.has(s[i])) s[i] = null;
-    // 2 sıradan fazla boş sıra kalmasın
-    while (s.length > RACK_COLS * 2 && s.slice(-RACK_COLS).every((x) => x == null)) s.length -= RACK_COLS;
     const placed = new Set(s.filter((x) => x != null));
     for (const t of available()) if (!placed.has(t.id)) placeNew(t.id);
   }
 
-  // Grupları aralarında boşluk bırakarak yerleştirir. Grup sıraya sığmazsa alt sıraya geçer.
-  function layoutGroups(groups) {
-    const s = [];
-    ensureRows(s, 0);
+  // Grupları 2 sıraya yerleştirmeyi dener. gaps=2: her grup arası boşluk, gaps=1: sadece per arası.
+  function tryLayout(groups, c, gaps) {
+    const max = c * RACK_ROWS, s = new Array(max).fill(null);
     let pos = 0;
     for (const g of groups) {
-      // Per olmayan kalan taşlar sıra sonunda bölünebilir. Böylece ıstaka 2 sırada kalır.
       if (g.loose) {
-        for (const t of g) {
-          ensureRows(s, pos + 1);
-          s[pos++] = t.id;
-        }
-        if (pos % RACK_COLS !== 0) pos++;
+        for (const t of g) { if (pos >= max) return null; s[pos++] = t.id; }
+        if (gaps >= 2 && pos % c !== 0) pos++;
         continue;
       }
-      for (let k = 0; k < g.length; k += RACK_COLS) {
-        const part = g.slice(k, k + RACK_COLS);
-        const col = pos % RACK_COLS;
-        if (col !== 0 && col + part.length > RACK_COLS) pos += RACK_COLS - col;
-        ensureRows(s, pos + part.length);
-        for (const t of part) s[pos++] = t.id;
-        if (pos % RACK_COLS !== 0) pos++; // grup arası boşluk
+      const col = pos % c;
+      if (col !== 0 && col + g.length > c) pos += c - col; // per sıra sonunda bölünmez
+      for (const t of g) { if (pos >= max) return null; s[pos++] = t.id; }
+      if (gaps >= 1 && pos % c !== 0) pos++;
+    }
+    return s;
+  }
+
+  function layoutGroups(groups) {
+    for (let c = BASE_COLS; c < 40; c++) {
+      for (const gaps of [2, 1]) {
+        const s = tryLayout(groups, c, gaps);
+        if (s) { G.ui.cols = c; G.ui.slots = s; return; }
       }
     }
-    G.ui.slots = s;
   }
 
   function arrangeRack(mode) {
@@ -193,9 +202,10 @@
 
   // Yuvaya taş koyar. Yuva doluysa aynı sıradaki taşları boş yuvaya doğru kaydırır (araya ekleme).
   function insertAt(s, idx, id) {
-    ensureRows(s, idx + 1);
+    ensureRows(s);
+    if (idx >= s.length) { placeNew(id); return; }
     if (s[idx] == null) { s[idx] = id; return; }
-    const row = Math.floor(idx / RACK_COLS), lo = row * RACK_COLS, hi = lo + RACK_COLS - 1;
+    const c = cols(), row = Math.floor(idx / c), lo = row * c, hi = lo + c - 1;
     let k = idx;
     while (k <= hi && s[k] != null) k++;
     if (k <= hi) { for (let j = k; j > idx; j--) s[j] = s[j - 1]; s[idx] = id; return; }
@@ -218,10 +228,11 @@
     syncSlots();
     const s = G.ui.slots, byId = new Map(available().map((t) => [t.id, t]));
     const out = [];
-    for (let row = 0; row * RACK_COLS < s.length; row++) {
+    const nc = cols();
+    for (let row = 0; row * nc < s.length; row++) {
       let cur = null;
-      for (let c = 0; c < RACK_COLS; c++) {
-        const i = row * RACK_COLS + c, id = s[i];
+      for (let c = 0; c < nc; c++) {
+        const i = row * nc + c, id = s[i];
         if (id == null) { cur = null; continue; }
         if (!cur) { cur = { start: i, ids: [], tiles: [] }; out.push(cur); }
         cur.ids.push(id); cur.tiles.push(byId.get(id));
@@ -358,7 +369,7 @@
     G.turn = G.starter; G.starter = (G.starter + 1) % 4;
     G.firstTurn = true; G.peek = null; G.turnNo = 0; G.mustUse = null;
     G.ui.selected.clear(); G.ui.staged = []; G.ui.mode = null;
-    G.ui.slots = [];
+    G.ui.slots = []; G.ui.cols = BASE_COLS;
     arrangeRack('run');
     log(`— ${G.round}. el. Okey: ${R.COLOR_TR[R.okey.color]} ${R.okey.num}`);
     startTurn();
@@ -409,13 +420,15 @@
     }
   }
 
+  const OKEY_TAKEN_PENALTY = 101;
+
   function openHand(p, mode) {
     p.opened = true; p.openMode = mode; p.openTurn = G.turnNo;
     earn(p, ECON.open, 'El açtın');
   }
 
-  // Açtığın tur masadaki perlere işleyemezsin ve okey alamazsın.
-  const canWorkTable = (p) => p.opened && p.openTurn !== G.turnNo;
+  // Elini açan oyuncu masadaki perlere işleyebilir ve okey alabilir (açtığı tur dahil).
+  const canWorkTable = (p) => p.opened;
 
   // Masadaki okeyi gerçek taşla değiştirir. Okey oyuncunun eline geçer.
   function swapJoker(p, meld, tile, joker) {
@@ -427,6 +440,13 @@
     if (p.human) { G.ui.fresh.add(joker.id); G.ui.selected.delete(tile.id); }
     log(`${p.name} masadan okey aldı (${R.tileName(tile)} koydu)`);
     earn(p, ECON.okeySwap, 'Okey aldın');
+    // Okeyi masada açık bırakan per sahibi ceza yer.
+    const owner = G.players[meld.owner];
+    if (owner && owner !== p) {
+      owner.penalty += OKEY_TAKEN_PENALTY;
+      log(`${owner.name} okeyini kaptırdı: +${OKEY_TAKEN_PENALTY} ceza`);
+      toast(`${p.human ? 'Sen' : p.name}, ${owner.human ? 'senin' : owner.name + ' oyuncusunun'} perinden okeyi aldı! ${owner.human ? 'Sen' : owner.name} +${OKEY_TAKEN_PENALTY} ceza`);
+    }
   }
 
   function doDiscard(p, t) {
@@ -1020,7 +1040,7 @@
   window.GAME = {
     G, A, SYMS, COMBOS, CARD_DEFS, CARD_KEYS,
     newGame, newRound, giveCard, me, cur, isMyTurn, available, selectedTiles, stagedTotal, canAct,
-    stagedPairs, PAIRS_TO_OPEN, canWorkTable, syncSlots, nextOf, RACK_COLS,
+    stagedPairs, PAIRS_TO_OPEN, canWorkTable, syncSlots, nextOf, rackCols: cols, OKEY_TAKEN_PENALTY,
     ECON, CHARMS, shopOffers, buy, canBuySpin, rackGroups, rackStatus, pairsAllowed, TEA, buyTea, say,
   };
 })();
