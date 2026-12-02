@@ -4,6 +4,8 @@
 
 Saf HTML, CSS ve JavaScript ile yapıldı. Derleme adımı ve bağımlılık yoktur.
 
+**Hemen oyna:** https://emirbaki.github.io/slot101/ (telefonda dikey tut)
+
 ## Çalıştırma
 
 1. Python 3 kurulu olduğundan emin ol.
