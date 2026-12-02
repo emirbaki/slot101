@@ -1,0 +1,17 @@
+# Yerel araç ayarları
+.claude/
+.vscode/
+.idea/
+
+# İşletim sistemi dosyaları
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python
+__pycache__/
+*.pyc
+
+# Ortam ve gizli dosyalar
+.env
+.env.*
