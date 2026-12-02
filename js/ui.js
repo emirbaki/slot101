@@ -56,8 +56,9 @@
     return m;
   }
   function flip(before) {
-    if (dragState) return;
+    const skip = dragState && dragState.active ? new Set(dragState.ids.map(String)) : null;
     document.querySelectorAll('#rack .tile[data-id], #melds .tile[data-id], .dpile .tile[data-id]').forEach((el) => {
+      if (skip && skip.has(el.dataset.id)) return;
       const old = before.get(el.dataset.id);
       if (!old) return;
       const now = el.getBoundingClientRect();
@@ -222,8 +223,9 @@
       b.disabled = dis;
       if (label) b.querySelector('span').textContent = label;
     };
-    set('suggest', !!G.ui.mode);
+    set('sortRun', !!G.ui.mode);
     set('sortSet', !!G.ui.mode);
+    set('suggest', !!G.ui.mode);
     let label;
     if (!p.opened) label = st.total >= p.threshold ? `Aç ${st.total}` : st.pairs.length >= GM.PAIRS_TO_OPEN ? `Çift Aç ${st.pairs.length}` : 'Aç';
     else label = 'Koy';
@@ -251,7 +253,7 @@
       const badge = gAt.has(i) && g.kind
         ? `<div class="gbadge gb-${g.kind}" data-gstart="${i}" style="--n:${g.ids.length}">${g.kind === 'meld' ? g.value : 'çift'}</div>` : '';
       const gcls = g && g.kind ? ' g-' + g.kind : '';
-      const hint = hints.get(t.id) || '';
+      const hint = (hints.get(t.id) || '') + (dragState && dragState.active && dragState.ids.includes(t.id) ? ' placeholder' : '');
       return `<div class="rslot${gcls}" data-slot="${i}">${tileHTML(t, (G.ui.selected.has(t.id) ? 'sel ' : '') + (G.ui.fresh.has(t.id) ? 'fresh ' : '') + hint)}${badge}</div>`;
     }).join('');
     $('#rackWrap').classList.toggle('myturn', GM.isMyTurn());
@@ -297,26 +299,55 @@
 
   // ---------- Sürükle-bırak ----------
   // Tek taş, seçili taşlar ya da grup rozeti (perin altındaki sayı) sürüklenebilir.
-  // Bırakma yerleri: ıstaka yuvası (araya ekler), masadaki per (işler), kendi köşen (atar).
+  // Istaka içinde: taşlar arasına bırakılınca diğer taşlar kayar. Sürüklerken canlı önizleme görünür.
+  // Istaka dışında: masadaki per (işle) ya da kendi köşen (at).
   let dragState = null;
   let suppressClick = false;
+
+  // Istaka yuva ızgarasının ölçüleri. Sürükleme başında bir kez ölçülür.
+  function rackGeom() {
+    const slots = document.querySelectorAll('#rack .rslot');
+    const c = GM.rackCols();
+    const r0 = slots[0].getBoundingClientRect(), r1 = slots[1].getBoundingClientRect(), rr = slots[c].getBoundingClientRect();
+    return { x0: r0.left, y0: r0.top, px: r1.left - r0.left, py: rr.top - r0.top, w: r0.width, c, box: $('#rack').getBoundingClientRect() };
+  }
+
+  // İmlecin ıstakadaki hedefi: sıra ve gap (iki sütun arası). Taşın sağ yarısı = sonrasına ekle.
+  function rackTarget(x, y, d) {
+    const g = d.geom, b = g.box;
+    if (x < b.left - 6 || x > b.right + 6 || y < b.top - 16 || y > b.bottom + 10) return null;
+    const col = Math.max(0, Math.min(g.c - 1, Math.floor((x - g.x0) / g.px)));
+    const row = Math.max(0, Math.min(1, Math.floor((y - g.y0) / g.py)));
+    const id = d.base[row * g.c + col];
+    let gap = col;
+    if (id != null && (x - (g.x0 + col * g.px)) / g.w > 0.5) gap = col + 1;
+    return { row, gap, key: row + ':' + gap };
+  }
+
+  // Önizlemeyi geçici olarak ıstakaya koyup çizer. Gerçek ıstaka değişmez.
+  function renderPreview(slots) {
+    const orig = G.ui.slots;
+    if (slots) G.ui.slots = slots;
+    render();
+    G.ui.slots = orig;
+  }
+
   function bindDrag() {
     const rack = $('#rack');
     rack.addEventListener('pointerdown', (e) => {
       if (G.ui.mode) return;
       const badge = e.target.closest('.gbadge');
       const tile = e.target.closest('.tile');
-      let ids, el;
+      let ids;
       if (badge) {
         const g = GM.rackGroups().find((x) => x.start === +badge.dataset.gstart);
         if (!g) return;
-        ids = g.ids; el = badge.parentElement;
+        ids = g.ids;
       } else if (tile) {
         const id = +tile.dataset.id;
         ids = G.ui.selected.has(id) && G.ui.selected.size > 1 ? orderedSelection() : [id];
-        el = tile;
       } else return;
-      dragState = { ids, x: e.clientX, y: e.clientY, active: false, ghost: null, grabIndex: Math.max(0, ids.indexOf(tile ? +tile.dataset.id : ids[0])) };
+      dragState = { ids, x: e.clientX, y: e.clientY, active: false, ghost: null, preview: null, key: null };
     });
     window.addEventListener('pointermove', (e) => {
       const d = dragState;
@@ -324,6 +355,8 @@
       if (!d.active) {
         if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
         d.active = true;
+        d.geom = rackGeom();
+        d.base = G.ui.slots.map((id) => (id != null && d.ids.includes(id) ? null : id));
         const tw = getComputedStyle($('#rack')).getPropertyValue('--tw');
         d.ghost = document.createElement('div');
         d.ghost.className = 'drag-ghost';
@@ -331,37 +364,47 @@
         const byId = new Map(GM.available().map((t) => [t.id, t]));
         d.ghost.innerHTML = d.ids.map((id) => tileHTML(byId.get(id))).join('');
         document.body.appendChild(d.ghost);
-        d.ids.forEach((id) => { const t = document.querySelector(`#rack .tile[data-id="${id}"]`); if (t) t.classList.add('dragging'); });
+        render();
       }
       d.ghost.style.left = e.clientX + 'px';
       d.ghost.style.top = e.clientY + 'px';
       document.querySelectorAll('.target').forEach((x) => x.classList.remove('target'));
+      const rt = rackTarget(e.clientX, e.clientY, d);
+      if (rt) {
+        if (rt.key !== d.key) {
+          d.key = rt.key;
+          d.preview = GM.previewMove(d.ids, rt.row, rt.gap);
+          renderPreview(d.preview);
+        }
+        return;
+      }
+      if (d.key) { d.key = null; d.preview = null; render(); }
       const tgt = dropTarget(e.clientX, e.clientY);
       if (tgt) tgt.el.classList.add('target');
     });
     window.addEventListener('pointerup', async (e) => {
       const d = dragState;
-      dragState = null;
-      if (!d || !d.active) return;
+      if (!d) return;
+      if (!d.active) { dragState = null; return; }
       d.ghost.remove();
       document.querySelectorAll('.target').forEach((x) => x.classList.remove('target'));
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 60);
-      const tgt = dropTarget(e.clientX, e.clientY);
+      const inRack = rackTarget(e.clientX, e.clientY, d);
+      const tgt = inRack ? null : dropTarget(e.clientX, e.clientY);
+      dragState = null;
+      if (inRack) { A.applySlots(d.preview); return; }
       if (!tgt) { render(); return; }
-      if (tgt.type === 'slot') A.moveGroup(d.ids, Math.max(0, tgt.slot - d.grabIndex));
-      else if (tgt.type === 'meld') await A.addIds(tgt.meld, d.ids);
+      if (tgt.type === 'meld') await A.addIds(tgt.meld, d.ids);
       else if (tgt.type === 'discard') {
         if (d.ids.length !== 1) { toast('Yere sadece 1 taş atılır'); render(); return; }
         await A.discardId(d.ids[0]);
-      }
+      } else render();
     });
   }
   function dropTarget(x, y) {
     const over = document.elementFromPoint(x, y);
     if (!over) return null;
-    const slot = over.closest('#rack .rslot');
-    if (slot) return { type: 'slot', slot: +slot.dataset.slot, el: slot };
     const meld = over.closest('#melds .meld');
     if (meld) return { type: 'meld', meld: +meld.dataset.mi, el: meld };
     const pile = over.closest('#pile0');
@@ -659,8 +702,10 @@
       <ul>
         <li>Taşları ıstakada <b>boşlukla ayrılmış gruplar</b> halinde diz. Geçerli perin altında puanı, çiftin altında "çift" yazar.</li>
         <li>Sol alttaki sayaç ıstakadaki perlerin toplamını gösterir (ör. Per 87/101).</li>
-        <li><b>Aç</b> düğmesi ıstakadaki geçerli grupları yere açar. <b>Per Diz</b> en iyi perleri senin için dizer.</li>
-        <li>Taşı sürükle-bırak: yuvaya bırakırsan araya girer. Perin altındaki sayıyı sürüklersen bütün per taşınır.</li>
+        <li><b>Aç</b> düğmesi ıstakadaki geçerli grupları yere açar.</li>
+        <li><b>Seri Diz</b> taşları renk ve sıraya göre, <b>Çift Diz</b> çiftlere göre dizer. <b>Öner</b> en yüksek puanlı perleri bulup dizer.</li>
+        <li>Taşı iki taşın arasına sürükle: diğer taşlar kayar, taş araya girer (ör. 9 10 · 12 13 arasına 11). Sürüklerken yeni dizilişi görürsün.</li>
+        <li>Perin altındaki sayıyı sürüklersen bütün per taşınır.</li>
         <li>Taşa iki kez dokun: bütün grubu seçer. Seçili taşları birlikte sürükleyebilirsin.</li>
         <li>Taşı masadaki pere sürükle = işle. Taşı kendi köşene (sağ alt) sürükle = at.</li>
       </ul>
@@ -764,7 +809,7 @@
     $('#cardsRow').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (c) A.tapCard(+c.dataset.ci); });
     $('#actions').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
-      ({ suggest: A.suggest, sortSet: () => A.sort('pairs'), commit: A.commit, discard: A.discard })[b.dataset.act]();
+      ({ sortRun: () => A.sort('series'), sortSet: () => A.sort('pairs'), suggest: A.suggest, commit: A.commit, discard: A.discard })[b.dataset.act]();
     });
     $('#btnHelp').addEventListener('click', () => showHelp(false));
     $('#btnDiscards').addEventListener('click', () => showDiscards(null));

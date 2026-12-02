@@ -38,8 +38,9 @@ Sonra tarayıcıda `http://localhost:5173` adresini aç. Telefonda test için ay
 - Her bitişik grup canlı olarak kontrol edilir. Geçerli perin altında puanı, çiftin altında "çift" yazar.
 - Sol üst köşedeki sayaç ıstakadaki perlerin toplamını (ör. Per 87/101) ve çift sayısını gösterir.
 - "Aç" düğmesi ıstakadaki geçerli grupları yere açar. Ayrı bir hazırlama adımı yok.
-- "Per Diz" en iyi perleri, "Çift Diz" çiftleri sıralı ve boşluklu dizer.
-- Sürükle-bırak: dolu yuvaya bırakılan taş araya girer, yandaki taşlar kayar.
+- "Seri Diz" renk ve ardışık sayıya göre, "Çift Diz" çiftlere göre dizer. "Öner" en yüksek puanlı perleri bulup dizer.
+- Sürükle-bırak: iki taşın arasına bırakılan taş araya girer, yandaki taşlar boş yuvaya doğru kayar. Taşın sağ yarısına bırakmak = sonrasına ekle.
+- Sürüklerken yeni diziliş canlı görünür. Taşın gideceği yer kesik çizgili gösterilir.
 - Perin altındaki rozet sürüklenirse bütün per taşınır. Taşa iki kez dokunmak bütün grubu seçer.
 - Taşı masadaki pere sürüklemek = işlemek. Taşı kendi köşene sürüklemek = atmak.
 - Taşlar yer değiştirirken kayarak hareket eder (FLIP animasyonu).

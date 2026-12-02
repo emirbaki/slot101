@@ -169,7 +169,20 @@
     const av = available();
     const groups = [];
     let rest;
-    if (mode === 'pairs') {
+    if (mode === 'series') {
+      // Aynı renkte ardışık sayılar bir grup olur. Okeyler en sonda ayrı grup.
+      const sorted = R.sortTiles(av, 'run');
+      let g = [];
+      for (const t of sorted) {
+        const prev = g[g.length - 1];
+        const cont = prev && !R.isJoker(t) && !R.isJoker(prev) &&
+          R.eff(t).color === R.eff(prev).color && R.eff(t).num === R.eff(prev).num + 1;
+        const bothJ = prev && R.isJoker(t) && R.isJoker(prev);
+        if (g.length && !cont && !bothJ) { g.loose = g.length < 3; groups.push(g); g = []; }
+        g.push(t);
+      }
+      if (g.length) { g.loose = g.length < 3; groups.push(g); }
+    } else if (mode === 'pairs') {
       const pairs = R.bestPairs(av);
       pairs.forEach((m) => groups.push(m));
       const used = new Set(pairs.flat());
@@ -216,6 +229,41 @@
   }
 
   // Taş grubunu hedef yuvadan başlayarak sırasıyla yerleştirir.
+  // Taşı bir sıranın "gap" konumuna ekler: gap b, b-1 ile b numaralı sütunlar arasıdır.
+  // Sağda boş yuva varsa sağdaki taşlar kayar, yoksa soldaki taşlar sola kayar.
+  // Dönüş: taşın konduğu indeks ya da yer yoksa -1.
+  function insertGap(s, row, b, id) {
+    const c = cols(), lo = row * c;
+    if (b < c && s[lo + b] == null) { s[lo + b] = id; return lo + b; }
+    for (let k = b; k < c; k++) {
+      if (s[lo + k] == null) {
+        for (let j = k; j > b; j--) s[lo + j] = s[lo + j - 1];
+        s[lo + b] = id; return lo + b;
+      }
+    }
+    for (let k = b - 1; k >= 0; k--) {
+      if (s[lo + k] == null) {
+        for (let j = k; j < b - 1; j++) s[lo + j] = s[lo + j + 1];
+        s[lo + b - 1] = id; return lo + b - 1;
+      }
+    }
+    return -1;
+  }
+
+  // Sürüklenen taşların bırakılınca nereye gideceğini hesaplar. Istakayı değiştirmez.
+  // row: sıra, b: gap konumu. Yer yoksa null döner.
+  function previewMove(ids, row, b) {
+    const s = G.ui.slots.slice(), c = cols();
+    for (const id of ids) { const i = s.indexOf(id); if (i >= 0) s[i] = null; }
+    let gap = b;
+    for (const id of ids) {
+      const at = insertGap(s, row, Math.min(gap, c), id);
+      if (at < 0) return null;
+      gap = (at % c) + 1;
+    }
+    return s;
+  }
+
   function moveGroup(ids, to) {
     const s = G.ui.slots;
     if (to < 0) return;
@@ -934,6 +982,8 @@
     // Sürükle-bırak: taşı yere at.
     async discardId(id) { G.ui.selected = new Set([id]); await A.discard(); },
     moveGroup(ids, to) { moveGroup(ids, to); UI().render(); },
+    // Sürükleme önizlemesini ıstakaya uygular.
+    applySlots(slots) { if (slots) G.ui.slots = slots; UI().render(); },
     // Çift dokunma: taşın bulunduğu grubu seç ya da bırak.
     selectGroupOf(id) {
       const g = rackGroups().find((x) => x.ids.includes(id));
@@ -1040,7 +1090,7 @@
   window.GAME = {
     G, A, SYMS, COMBOS, CARD_DEFS, CARD_KEYS,
     newGame, newRound, giveCard, me, cur, isMyTurn, available, selectedTiles, stagedTotal, canAct,
-    stagedPairs, PAIRS_TO_OPEN, canWorkTable, syncSlots, nextOf, rackCols: cols, OKEY_TAKEN_PENALTY,
+    stagedPairs, PAIRS_TO_OPEN, canWorkTable, syncSlots, nextOf, rackCols: cols, OKEY_TAKEN_PENALTY, previewMove,
     ECON, CHARMS, shopOffers, buy, canBuySpin, rackGroups, rackStatus, pairsAllowed, TEA, buyTea, say,
   };
 })();
