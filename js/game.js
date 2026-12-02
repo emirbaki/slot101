@@ -78,7 +78,7 @@
     busy: false, over: false, forceSpin: null, peek: null, speed: 1,
     firstTurn: false, meldSeq: 0,
     ui: { selected: new Set(), staged: [], mode: null, fresh: new Set(), slots: [] },
-    lastDiscarder: null,
+    lastDiscarder: null, takeable: null, chat: [],
   };
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms / G.speed));
@@ -189,12 +189,61 @@
     layoutGroups(groups);
   }
 
-  function moveTile(id, to) {
+  function moveTile(id, to) { moveGroup([id], to); }
+
+  // Yuvaya taş koyar. Yuva doluysa aynı sıradaki taşları boş yuvaya doğru kaydırır (araya ekleme).
+  function insertAt(s, idx, id) {
+    ensureRows(s, idx + 1);
+    if (s[idx] == null) { s[idx] = id; return; }
+    const row = Math.floor(idx / RACK_COLS), lo = row * RACK_COLS, hi = lo + RACK_COLS - 1;
+    let k = idx;
+    while (k <= hi && s[k] != null) k++;
+    if (k <= hi) { for (let j = k; j > idx; j--) s[j] = s[j - 1]; s[idx] = id; return; }
+    k = idx;
+    while (k >= lo && s[k] != null) k--;
+    if (k >= lo) { for (let j = k; j < idx; j++) s[j] = s[j + 1]; s[idx] = id; return; }
+    placeNew(id); // sıra tamamen dolu
+  }
+
+  // Taş grubunu hedef yuvadan başlayarak sırasıyla yerleştirir.
+  function moveGroup(ids, to) {
     const s = G.ui.slots;
-    const from = s.indexOf(id);
-    if (from < 0 || to < 0 || to >= s.length || from === to) return;
-    const other = s[to];
-    s[to] = id; s[from] = other;
+    if (to < 0) return;
+    for (const id of ids) { const i = s.indexOf(id); if (i >= 0) s[i] = null; }
+    ids.forEach((id, k) => insertAt(s, to + k, id));
+  }
+
+  // Istakadaki bitişik taş grupları. Boş yuva grubu böler.
+  function rackGroups() {
+    syncSlots();
+    const s = G.ui.slots, byId = new Map(available().map((t) => [t.id, t]));
+    const out = [];
+    for (let row = 0; row * RACK_COLS < s.length; row++) {
+      let cur = null;
+      for (let c = 0; c < RACK_COLS; c++) {
+        const i = row * RACK_COLS + c, id = s[i];
+        if (id == null) { cur = null; continue; }
+        if (!cur) { cur = { start: i, ids: [], tiles: [] }; out.push(cur); }
+        cur.ids.push(id); cur.tiles.push(byId.get(id));
+      }
+    }
+    for (const g of out) {
+      const a = g.tiles.length >= 3 ? R.analyze(g.tiles) : null;
+      if (a) { g.kind = 'meld'; g.value = a.value; }
+      else if (R.isPair(g.tiles)) { g.kind = 'pair'; g.value = 0; }
+      else g.kind = null;
+    }
+    return out;
+  }
+
+  // Masada çiftten açan varsa, perden açan da çift koyabilir (açtığı tur hariç).
+  const pairsAllowed = (p) => p.openMode === 'pairs' ||
+    (p.openMode === 'melds' && canWorkTable(p) && G.players.some((o) => o.openMode === 'pairs'));
+
+  function rackStatus() {
+    const gs = rackGroups();
+    const melds = gs.filter((g) => g.kind === 'meld'), pairs = gs.filter((g) => g.kind === 'pair');
+    return { melds, pairs, total: melds.reduce((a, g) => a + g.value, 0) };
   }
 
   function giveCard(p, n = 1, key = null) {
@@ -251,6 +300,27 @@
     }
   }
 
+  // ---------- Sohbet ve çay ----------
+  const TEA = { price: 10, all: 30, gift: 3 };
+  function say(p, text) {
+    G.chat.push({ from: p, text, at: Date.now() });
+    if (G.chat.length > 80) G.chat.shift();
+    p.say = { text, until: Date.now() + 2600 };
+    UI().chatUpdate(p);
+  }
+  // Çay ısmarla: alan oyuncunun yanında çay bardağı çıkar, alan +3 jeton (keyif) kazanır.
+  function buyTea(from, toList) {
+    const price = toList.length > 1 ? TEA.all : TEA.price;
+    if (from.coins < price) return false;
+    from.coins -= price;
+    for (const to of toList) { to.tea = (to.tea || 0) + 1; to.coins += TEA.gift; }
+    const names = toList.length > 1 ? 'masaya' : (toList[0].human ? 'sana' : toList[0].name + ' için');
+    G.chat.push({ sys: true, text: `☕ ${from.human ? 'Sen' : from.name} ${names} çay ısmarladı`, at: Date.now() });
+    UI().teaFx(from, toList);
+    for (const to of toList) if (!to.human && Math.random() < 0.8) setTimeout(() => UI().chatEvent(to, 'thanks', from), 700 + Math.random() * 900);
+    return true;
+  }
+
   function drawFromDeck(p, n = 1) {
     const got = [];
     for (let i = 0; i < n && G.deck.length; i++) { const t = G.deck.pop(); p.hand.push(t); got.push(t); }
@@ -283,7 +353,8 @@
     G.players[G.starter].hand.push(G.deck.pop());
     for (const p of G.players) giveCard(p, 1);
     G.table = []; G.discard = []; G.dir = 1;
-    G.discards = G.players.map(() => []); G.lastDiscarder = null;
+    G.discards = G.players.map(() => []); G.lastDiscarder = null; G.takeable = null;
+    for (const p of G.players) p.tea = 0;
     G.turn = G.starter; G.starter = (G.starter + 1) % 4;
     G.firstTurn = true; G.peek = null; G.turnNo = 0; G.mustUse = null;
     G.ui.selected.clear(); G.ui.staged = []; G.ui.mode = null;
@@ -373,6 +444,7 @@
     G.mustUse = null;
     t.by = idxOf(p);
     G.discard.push(t);
+    G.takeable = t;
     G.lastDiscarder = p;
     G.discards[idxOf(p)].push({ tile: t, takenBy: null, turnNo: G.turnNo });
     log(`${p.name} attı: ${R.tileName(t)}`);
@@ -413,6 +485,7 @@
       return { p, base, s, coins, penalty: p.penalty, left: p.hand.length, opened: p.opened, openMode: p.openMode };
     });
     log(w ? `${w.name} eli bitirdi!` : 'Deste bitti, kimse bitiremedi.');
+    if (w) UI().chatEvent(w, 'win');
     UI().render();
     setTimeout(() => UI().roundEnd(w, rows, notes), 700);
   }
@@ -469,6 +542,8 @@
     const info = COMBOS[c.kind][c.sym];
     const nx = nextOf(p);
     log(`${p.name}: ${info.name}`);
+    UI().slotFx(c.kind, c.sym);
+    if (c.kind === 'triple') UI().chatEvent(p, 'jackpot');
     await UI().banner(info.name, (p.human ? '' : `${p.name} • `) + info.desc, c.kind === 'triple' ? 'big' : 'small');
     if (p.human && c.kind === 'triple' && navigator.vibrate) navigator.vibrate([60, 40, 120]);
     earn(p, c.kind === 'triple' ? ECON.tripleWin : ECON.pairWin, 'Slot');
@@ -481,6 +556,7 @@
           const got = steal(nx, p, 3 + extra);
           log(`${p.name}, ${nx.name} oyuncusundan ${got.length} taş çaldı`);
           if (nx.human) toast(`${p.name} senden ${got.length} taş çaldı!`);
+          UI().chatEvent(nx, 'robbed', p);
           break;
         }
         case 'star': {
@@ -636,6 +712,13 @@
     G.busy = true; UI().render();
     try {
       await sleep(650);
+      // Ara sıra çay ısmarlar.
+      if (p.coins > 60 && Math.random() < 0.07) {
+        const others = G.players.filter((o) => o !== p);
+        if (Math.random() < 0.25 && p.coins > 90) buyTea(p, others); else buyTea(p, [others[Math.floor(Math.random() * others.length)]]);
+        say(p, ['Çaylar benden!', 'Ocakçı, iki tavşan kanı!', 'Bir çay içelim ya', 'Çay koyun çay!'][Math.floor(Math.random() * 4)]);
+        await sleep(400);
+      }
       await botCards(p);
       let guard = 0;
       while (p.spins > 0 && guard++ < 4 && !G.over) { p.spins--; await doSpin(p); }
@@ -648,9 +731,9 @@
       if (G.over) return;
 
       if (G.phase === 'draw') {
-        const top = G.discard[G.discard.length - 1];
+        const top = G.takeable;
         const take = top && !p.locked && botWantsDiscard(p, top);
-        if (take) { G.discard.pop(); markTaken(p, top); p.hand.push(top); G.mustUse = top; log(`${p.name} yerden aldı: ${R.tileName(top)}`); }
+        if (take) { takeDiscard(top); markTaken(p, top); p.hand.push(top); G.mustUse = top; log(`${p.name} yerden aldı: ${R.tileName(top)}`); }
         else {
           if (!G.deck.length) { G.busy = false; endRound(null); return; }
           drawFromDeck(p, 1); log(`${p.name} ortadan çekti`);
@@ -672,7 +755,7 @@
 
       const plan = botPlan(p, p.hand);
       if (!p.opened && plan.open) {
-        layMelds(p, plan.melds); openHand(p, plan.mode);
+        layMelds(p, plan.melds); openHand(p, plan.mode); UI().chatEvent(p, 'open');
         const sub = plan.mode === 'pairs' ? `${plan.melds.length} çift` : `${plan.value} puan`;
         log(`${p.name} elini açtı (${sub})`);
         UI().render();
@@ -680,6 +763,10 @@
       } else if (p.opened && plan.melds.length) {
         layMelds(p, plan.melds); log(`${p.name} ${p.openMode === 'pairs' ? 'çift' : 'per'} koydu`);
         UI().render(); await sleep(350);
+      }
+      if (p.openMode === 'melds' && pairsAllowed(p)) {
+        const prs = R.bestPairs(p.hand).filter((m) => !m.some(R.isJoker));
+        if (prs.length && p.hand.length > prs.length * 2) { layMelds(p, prs); log(`${p.name} ${prs.length} çift ekledi`); UI().render(); }
       }
       if (canWorkTable(p)) {
         let ch = true;
@@ -723,14 +810,14 @@
       if (!canAct() || G.phase !== 'draw') return;
       const p = me();
       if (p.locked) { toast('🔒 Kilitlisin: yerden taş alamazsın'); return; }
-      const top = G.discard[G.discard.length - 1]; if (!top) return;
+      const top = G.takeable; if (!top) return;
       const msg = p.opened
         ? 'Yerden aldığın taşı bu tur kullanmalısın (per koy ya da işle). Kullanmazsan +101 ceza.'
         : 'Yerden aldığın taşla bu tur elini açmalısın. Açamazsan +101 ceza.';
       const ok = await UI().choose(`Yerden al: ${R.tileName(top)}`, msg,
         [{ label: 'Al', value: true, cls: 'primary' }, { label: 'Vazgeç', value: false }]);
       if (!ok || !canAct() || G.phase !== 'draw') return;
-      const t = G.discard.pop();
+      const t = top; takeDiscard(t);
       markTaken(p, t);
       p.hand.push(t); G.ui.fresh.add(t.id); G.phase = 'play';
       G.mustUse = t;
@@ -777,45 +864,62 @@
       G.ui.staged.push(R.arrange(sel)); G.ui.selected.clear(); UI().render();
     },
     unstage(i) { G.ui.staged.splice(i, 1); UI().render(); },
+    // Öner: en iyi perleri (ya da çiftleri) ıstakada sıralı ve boşluklu dizer.
     suggest() {
       const p = me(), av = available();
       const bp = R.bestPartition(av);
       const pairs = R.bestPairs(av);
       const usePairs = p.opened ? p.openMode === 'pairs' : bp.value < p.threshold && pairs.length >= PAIRS_TO_OPEN;
-      if (usePairs) {
-        if (!pairs.length) { toast('Elinde çift bulunamadı'); return; }
-        for (const m of pairs) G.ui.staged.push(m);
-        toast(`Öneri: ${pairs.length} çift`);
-      } else {
-        if (!bp.melds.length) { toast('Elinde per bulunamadı'); return; }
-        for (const m of bp.melds) G.ui.staged.push(R.arrange(m));
-        toast(`Öneri: ${bp.melds.length} per, ${bp.value} puan`);
-      }
+      arrangeRack(usePairs ? 'pairs' : 'run');
       G.ui.selected.clear();
+      toast(usePairs ? `Öneri: ${pairs.length} çift dizildi` : `Öneri: ${bp.melds.length} per, ${bp.value} puan dizildi`);
       UI().render();
     },
+    // Istakadaki geçerli gruplar (boşlukla ayrılmış perler ve çiftler) yere açılır.
     commit() {
-      if (!canAct() || !G.ui.staged.length) return;
+      if (!canAct()) return;
       if (G.phase !== 'play') { toast('Önce taş çek'); return; }
-      const p = me(), tot = stagedTotal(), np = stagedPairs();
-      const nm = G.ui.staged.length - np;
-      if (np && nm) { toast('Çiftleri ve perleri aynı anda açamazsın'); return; }
+      const p = me();
+      const { melds, pairs, total } = rackStatus();
+      let lay;
       if (!p.opened) {
-        if (np) {
-          if (np < PAIRS_TO_OPEN) { toast(`${np} / ${PAIRS_TO_OPEN} çift: açmak için yetmiyor`); return; }
-          openHand(p, 'pairs');
-          log(`Çiftten açtın: ${np} çift`);
-          UI().banner('ÇİFTTEN AÇTIN!', `${np} çift • kalan elin 2 kat sayılır`, 'big');
+        if (melds.length && total >= p.threshold) {
+          openHand(p, 'melds'); lay = melds;
+          log(`El açtın: ${total} puan`);
+          UI().banner('EL AÇILDI!', `${total} puan`, 'big');
+        } else if (pairs.length >= PAIRS_TO_OPEN) {
+          openHand(p, 'pairs'); lay = pairs;
+          log(`Çiftten açtın: ${pairs.length} çift`);
+          UI().banner('ÇİFTTEN AÇTIN!', `${pairs.length} çift • kalan elin 2 kat sayılır`, 'big');
         } else {
-          if (tot < p.threshold) { toast(`${tot} / ${p.threshold}: açmak için yetmiyor`); return; }
-          openHand(p, 'melds');
-          log(`El açtın: ${tot} puan`);
-          UI().banner('EL AÇILDI!', `${tot} puan`, 'big');
+          toast(`Istakadaki perler ${total}/${p.threshold}, çiftler ${pairs.length}/${PAIRS_TO_OPEN}. Perleri boşlukla ayırarak diz.`);
+          return;
         }
-      } else if (p.openMode === 'pairs' && nm) { toast('Çiftten açtın: sadece çift koyabilirsin'); return; }
-      else if (p.openMode === 'melds' && np) { toast('Perden açtın: çift koyamazsın'); return; }
-      layMelds(p, G.ui.staged); G.ui.staged = [];
+        UI().chatEvent(p, 'open');
+      } else {
+        lay = p.openMode === 'pairs' ? pairs : melds.concat(pairsAllowed(p) ? pairs : []);
+        if (!lay.length) {
+          toast(p.openMode === 'melds' && pairs.length && !pairsAllowed(p)
+            ? 'Çift koymak için masada çiftten açan biri olmalı' : 'Istakada koyulacak geçerli grup yok');
+          return;
+        }
+      }
+      layMelds(p, lay.map((g) => g.tiles));
+      G.ui.selected.clear();
       if (p.hand.length === 0) { endRound(p); return; }
+      UI().render();
+    },
+    // Sürükle-bırak: taşları masadaki pere işle.
+    async addIds(meldId, ids) { G.ui.selected = new Set(ids); await A.addTo(meldId); },
+    // Sürükle-bırak: taşı yere at.
+    async discardId(id) { G.ui.selected = new Set([id]); await A.discard(); },
+    moveGroup(ids, to) { moveGroup(ids, to); UI().render(); },
+    // Çift dokunma: taşın bulunduğu grubu seç ya da bırak.
+    selectGroupOf(id) {
+      const g = rackGroups().find((x) => x.ids.includes(id));
+      if (!g) return;
+      const all = g.ids.every((x) => G.ui.selected.has(x));
+      g.ids.forEach((x) => (all ? G.ui.selected.delete(x) : G.ui.selected.add(x)));
       UI().render();
     },
     async addTo(meldId) {
@@ -899,6 +1003,12 @@
     },
   };
 
+  function takeDiscard(t) {
+    const i = G.discard.indexOf(t);
+    if (i >= 0) G.discard.splice(i, 1);
+    G.takeable = null;
+  }
+
   // Yerdeki en üst taşı kim aldı: atanın geçmişine işaretle.
   function markTaken(p, t) {
     if (t.by == null) return;
@@ -911,6 +1021,6 @@
     G, A, SYMS, COMBOS, CARD_DEFS, CARD_KEYS,
     newGame, newRound, giveCard, me, cur, isMyTurn, available, selectedTiles, stagedTotal, canAct,
     stagedPairs, PAIRS_TO_OPEN, canWorkTable, syncSlots, nextOf, RACK_COLS,
-    ECON, CHARMS, shopOffers, buy, canBuySpin,
+    ECON, CHARMS, shopOffers, buy, canBuySpin, rackGroups, rackStatus, pairsAllowed, TEA, buyTea, say,
   };
 })();

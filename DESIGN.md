@@ -23,7 +23,7 @@ Sonra tarayıcıda `http://localhost:5173` adresini aç. Telefonda test için ay
 
 - 4 oyuncu, 106 taş, 21/22 dağıtım, ortada 20 taş kalır.
 - Açılış: perlerin toplamı en az 101 ya da en az 5 çift. Çift = iki aynı taş ya da taş + okey.
-- Çiftten açan sadece çift koyar. Perden açan çift koyamaz. Çiftlere taş işlenmez.
+- Çiftten açan sadece çift koyar. Masada çiftten açan biri varsa, perden açan da çift koyabilir. Çiftlere taş işlenmez.
 - Açtığın tur masaya işleyemezsin ve okey alamazsın.
 - Okey alma: masadaki perde okeyin yerini tutan gerçek taşı koyarsın, okey eline geçer.
 - Yerden alınan taş o tur kullanılmalı (açmadıysan o tur açmalısın). Kullanılmazsa +101 ceza. Aynı taş geri atılamaz.
@@ -33,9 +33,27 @@ Sonra tarayıcıda `http://localhost:5173` adresini aç. Telefonda test için ay
 
 ## Istaka
 
-- 2 sıra x 15 yuva. Taşlar arasında boş yuva kalabilir.
-- Sürükle-bırak ile taşı taşı. Ya da 1 taş seç, sonra boş yuvaya dokun.
-- "Seri" en iyi perleri, "Çift" çiftleri gruplar halinde ve aralarında boşlukla dizer.
+- 2 sıra x 15 yuva. Boş yuva grupları ayırır.
+- Her bitişik grup canlı olarak kontrol edilir. Geçerli perin altında puanı, çiftin altında "çift" yazar.
+- Sol üst köşedeki sayaç ıstakadaki perlerin toplamını (ör. Per 87/101) ve çift sayısını gösterir.
+- "Aç" düğmesi ıstakadaki geçerli grupları yere açar. Ayrı bir hazırlama adımı yok.
+- "Per Diz" en iyi perleri, "Çift Diz" çiftleri sıralı ve boşluklu dizer.
+- Sürükle-bırak: dolu yuvaya bırakılan taş araya girer, yandaki taşlar kayar.
+- Perin altındaki rozet sürüklenirse bütün per taşınır. Taşa iki kez dokunmak bütün grubu seçer.
+- Taşı masadaki pere sürüklemek = işlemek. Taşı kendi köşene sürüklemek = atmak.
+- Taşlar yer değiştirirken kayarak hareket eder (FLIP animasyonu).
+
+## Atılan taş köşeleri
+
+- Her oyuncu taşını sağındaki köşeye atar. Köşelerde herkesin yığını görünür.
+- Sadece en son atılan taş alınabilir. O yığında "AL" etiketi çıkar.
+- Bir yığına dokununca o oyuncunun bütün atışları görünür.
+
+## Sohbet ve çay
+
+- 💬 düğmesi masa sohbetini açar: hazır mesajlar ve serbest yazı.
+- Botlar olaylara tepki verir (el açma, soygun, jackpot, bitirme) ve mesajlara cevap verir.
+- Çay ısmarlama: 1 kişiye 10, masaya 30 jeton. Çay alan +3 jeton kazanır. Oyuncunun yanında ince belli çay bardağı görünür.
 
 ## Slot
 

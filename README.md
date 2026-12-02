@@ -28,8 +28,10 @@ Statik bir sunucuda da (GitHub Pages, Netlify) ek ayar olmadan çalışır.
 - **Slot:** Her tur 1 bedava çevirme. Üçlüler ve ikililer oyuna etki eder (Soygun, Bonus Okey, Alarm ve başkaları).
 - **Sürpriz kartlar:** +2, Pas, Ters, Göz, Takas, Boya, ±1, Tekrar, Kilit.
 - **Jeton ekonomisi:** Slot, el açma, işleme ve bitirme jeton verir. Jetonla ek çevirme alınır. El arasında dükkândan kart ve kalıcı tılsım alınır.
-- **Atılan taşlar:** Her oyuncunun son attığı taş kendi panelinde görünür. 📜 düğmesi bütün geçmişi gösterir.
-- **Istaka:** 2 sıra x 15 yuva, sürükle-bırak, gruplu dizme.
+- **Atılan taşlar:** Her oyuncunun yığını masanın kendi köşesinde görünür. 📜 düğmesi bütün geçmişi gösterir.
+- **Istaka:** 2 sıra x 15 yuva, canlı per sayacı, grup sürükleme, araya taş ekleme.
+- **Slot efektleri:** makara bulanıklığı, son makara gerilimi, ekran sarsıntısı, parçacık patlaması.
+- **Sohbet ve çay:** hazır mesajlar, bot cevapları, jetonla çay ısmarlama.
 
 Kuralların tam listesi oyun içindeki **?** ekranında ve [DESIGN.md](DESIGN.md) dosyasında.
 
